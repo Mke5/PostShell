@@ -180,6 +180,14 @@ impl App {
         }
     }
 
+    pub fn get_active_environment(&self) -> Option<&Environment> {
+        if let Some(ref env_id) = self.data.active_environment_id {
+            self.data.environments.iter().find(|e| &e.id == env_id)
+        } else {
+            None
+        }
+    }
+
     pub fn send_current_request(&mut self) {
         self.is_loading = true;
         self.current_response = None;

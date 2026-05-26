@@ -7,8 +7,8 @@ use ratatui::{
 };
 
 use crate::{
-    app::{ActivePanel, App, InputMode, RequestTab},
-    models::HttpMethod,
+    app::{ActivePanel, App, InputMode, RequestTab, ResponseTab},
+    models::{AuthType, BodyType, HttpMethod},
 };
 
 const COLOR_BG: Color = Color::Rgb(18, 18, 24); // Dark background
@@ -63,7 +63,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     draw_header(frame, app, main_chunks[0]);
     draw_main_content(frame, app, main_chunks[1]);
-    // draw_status_bar(frame, app, main_chunks[2]);
+    draw_status_bar(frame, app, main_chunks[2]);
 
     // if let Some(ref notification) = app.notification {
     //     draw_notification(frame, notification, size);
@@ -206,10 +206,10 @@ fn draw_main_content(frame: &mut Frame, app: &App, area: Rect) {
     draw_sidebar(frame, app, chunks[0]);
     match app.active_panel {
         ActivePanel::History => {
-            // draw_history_panel(frame, app, chunks[1]);
+            draw_history_panel(frame, app, chunks[1]);
         }
         ActivePanel::Environments => {
-            // draw_environments_panel(frame, app, chunks[1]);
+            draw_environments_panel(frame, app, chunks[1]);
         }
         _ => {
             let right_chunks = Layout::default()
@@ -218,7 +218,7 @@ fn draw_main_content(frame: &mut Frame, app: &App, area: Rect) {
                 .split(chunks[1]);
 
             draw_request_editor(frame, app, right_chunks[0]);
-            // draw_response_viewer(frame, app, right_chunks[1]);
+            draw_response_viewer(frame, app, right_chunks[1]);
         }
     }
 }
@@ -502,8 +502,730 @@ fn draw_headers_tab(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(para, area);
 }
 
-fn draw_body_tab(frame: &mut Frame, app: &App, area: Rect) {}
+fn draw_body_tab(frame: &mut Frame, app: &App, area: Rect) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(3)])
+        .split(area);
 
-fn draw_auth_tab(frame: &mut Frame, app: &App, area: Rect) {}
+    let body_types = ["None", "JSON", "Form Data", "Raw Text"];
+    let current_type = app.current_request.body_type.index();
 
-fn draw_script_tab(frame: &mut Frame, app: &App, area: Rect) {}
+    let type_spans: Vec<Span> = body_types
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            if i == current_type {
+                Span::styled(
+                    format!(" [{}] ", t),
+                    Style::default()
+                        .fg(COLOR_ACTIVE)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::styled(format!(" {} ", t), Style::default().fg(COLOR_DIM))
+            }
+        })
+        .collect();
+
+    let mut all_spans = vec![Span::styled(" Type: ", Style::default().fg(COLOR_DIM))];
+    all_spans.extend(type_spans);
+    all_spans.push(Span::styled(" [Tab] cycle", Style::default().fg(COLOR_DIM)));
+
+    frame.render_widget(Paragraph::new(Line::from(all_spans)), chunks[0]);
+
+    if app.current_request.body_type == BodyType::None {
+        let para = Paragraph::new("No body (select a type with Tab)")
+            .style(Style::default().fg(COLOR_DIM));
+        frame.render_widget(para, chunks[1]);
+    } else {
+        let placeholder = match app.current_request.body_type {
+            BodyType::Json => "{\n  \"key\": \"value\"\n}",
+            BodyType::FormData => "key=value\nother_key=other_value",
+            BodyType::Raw => "Enter raw text here...",
+            BodyType::None => "",
+        };
+
+        let body_text = if app.current_request.body.is_empty() {
+            placeholder.to_string()
+        } else {
+            app.current_request.body.clone()
+        };
+
+        let style = if app.current_request.body.is_empty() {
+            Style::default().fg(COLOR_DIM)
+        } else if app.input_mode == InputMode::EditingBody {
+            Style::default().fg(Color::White).bg(Color::Rgb(25, 25, 45))
+        } else {
+            Style::default().fg(COLOR_TEXT)
+        };
+
+        let body_block = Block::default()
+            .title(format!(
+                " {} Body [Enter to edit] ",
+                app.current_request.body_type.as_str()
+            ))
+            .title_style(Style::default().fg(COLOR_DIM))
+            .borders(Borders::ALL)
+            .border_style(
+                Style::default().fg(if app.input_mode == InputMode::EditingBody {
+                    COLOR_ACTIVE
+                } else {
+                    COLOR_BORDER
+                }),
+            )
+            .style(Style::default().bg(COLOR_PANEL));
+
+        let body = Paragraph::new(body_text)
+            .style(style)
+            .block(body_block)
+            .wrap(Wrap { trim: false });
+
+        frame.render_widget(body, chunks[1]);
+    }
+}
+
+fn draw_auth_tab(frame: &mut Frame, app: &App, area: Rect) {
+    let auth = &app.current_request.auth;
+    let mut lines = vec![];
+
+    // Auth type selector
+    let auth_types = ["None", "API Key", "Bearer Token", "Basic Auth"];
+    let current_type = auth.auth_type.index();
+
+    let type_line: Vec<Span> =
+        std::iter::once(Span::styled(" Auth Type: ", Style::default().fg(COLOR_DIM)))
+            .chain(auth_types.iter().enumerate().map(|(i, t)| {
+                if i == current_type {
+                    Span::styled(
+                        format!("[{}] ", t),
+                        Style::default()
+                            .fg(COLOR_ACTIVE)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                } else {
+                    Span::styled(format!("{} ", t), Style::default().fg(COLOR_DIM))
+                }
+            }))
+            .chain(std::iter::once(Span::styled(
+                "  [T] cycle",
+                Style::default().fg(COLOR_DIM),
+            )))
+            .collect();
+
+    lines.push(Line::from(type_line));
+    lines.push(Line::from(""));
+
+    match auth.auth_type {
+        AuthType::None => {
+            lines.push(Line::from(vec![Span::styled(
+                "  No authentication",
+                Style::default().fg(COLOR_DIM),
+            )]));
+        }
+        AuthType::ApiKey => {
+            lines.push(Line::from(vec![
+                Span::styled("  Header Name:  ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    if auth.api_key_name.is_empty() {
+                        "X-API-Key".to_string()
+                    } else {
+                        auth.api_key_name.clone()
+                    },
+                    Style::default().fg(if auth.api_key_name.is_empty() {
+                        COLOR_DIM
+                    } else {
+                        COLOR_TEXT
+                    }),
+                ),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled("  Key Value:    ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    if auth.api_key_value.is_empty() {
+                        "<api key here>".to_string()
+                    } else {
+                        "••••••••".to_string()
+                    },
+                    Style::default().fg(if auth.api_key_value.is_empty() {
+                        COLOR_DIM
+                    } else {
+                        COLOR_SUCCESS
+                    }),
+                ),
+            ]));
+        }
+        AuthType::BearerToken => {
+            lines.push(Line::from(vec![
+                Span::styled("  Token:        ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    if auth.bearer_token.is_empty() {
+                        "<token here>".to_string()
+                    } else {
+                        "••••••••".to_string()
+                    },
+                    Style::default().fg(if auth.bearer_token.is_empty() {
+                        COLOR_DIM
+                    } else {
+                        COLOR_SUCCESS
+                    }),
+                ),
+            ]));
+            lines.push(Line::from(vec![Span::styled(
+                "  → Sends: Authorization: Bearer <token>",
+                Style::default().fg(COLOR_DIM),
+            )]));
+        }
+        AuthType::BasicAuth => {
+            lines.push(Line::from(vec![
+                Span::styled("  Username:     ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    if auth.username.is_empty() {
+                        "<username>".to_string()
+                    } else {
+                        auth.username.clone()
+                    },
+                    Style::default().fg(if auth.username.is_empty() {
+                        COLOR_DIM
+                    } else {
+                        COLOR_TEXT
+                    }),
+                ),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled("  Password:     ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    if auth.password.is_empty() {
+                        "<password>".to_string()
+                    } else {
+                        "••••••••".to_string()
+                    },
+                    Style::default().fg(if auth.password.is_empty() {
+                        COLOR_DIM
+                    } else {
+                        COLOR_SUCCESS
+                    }),
+                ),
+            ]));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(vec![Span::styled(
+        "  [1] Edit field 1  [2] Edit field 2  [T] Change type",
+        Style::default().fg(COLOR_DIM),
+    )]));
+
+    let para = Paragraph::new(lines).wrap(Wrap { trim: false });
+    frame.render_widget(para, area);
+}
+
+fn draw_script_tab(frame: &mut Frame, app: &App, area: Rect) {
+    let script = &app.current_request.pre_request_script;
+
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(" Script: ", Style::default().fg(COLOR_DIM)),
+            Span::styled(
+                if script.enabled {
+                    "[Enabled ✓]"
+                } else {
+                    "[Disabled ○]"
+                },
+                Style::default().fg(if script.enabled {
+                    COLOR_SUCCESS
+                } else {
+                    COLOR_DIM
+                }),
+            ),
+            Span::styled(
+                "  [Space] toggle  [Enter] edit",
+                Style::default().fg(COLOR_DIM),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            " Supported commands:",
+            Style::default().fg(COLOR_DIM),
+        )]),
+        Line::from(vec![Span::styled(
+            "   set_var NAME VALUE  → Set environment variable",
+            Style::default().fg(COLOR_DIM),
+        )]),
+        Line::from(vec![Span::styled(
+            "   # Comment line     → Ignored",
+            Style::default().fg(COLOR_DIM),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            " Script Content:",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+    ];
+
+    let content = if script.script.is_empty() {
+        "# Write your script here\n# Example:\n# set_var TOKEN my-secret-token".to_string()
+    } else {
+        script.script.clone()
+    };
+
+    for line in content.lines().take(8) {
+        lines.push(Line::from(vec![Span::styled(
+            format!("   {}", line),
+            Style::default().fg(if line.starts_with('#') {
+                COLOR_DIM
+            } else {
+                Color::Rgb(150, 200, 255)
+            }),
+        )]));
+    }
+
+    let para = Paragraph::new(lines).wrap(Wrap { trim: false });
+    frame.render_widget(para, area);
+}
+
+// Bottom panel showing API response
+fn draw_response_viewer(frame: &mut Frame, app: &App, area: Rect) {
+    let is_focused = app.active_panel == ActivePanel::Response;
+
+    let title = if let Some(ref resp) = app.current_response {
+        let color_char = match resp.status {
+            200..=299 => "🟢",
+            300..=399 => "🟡",
+            _ => "🔴",
+        };
+        format!(
+            " {} Response: {} {} ",
+            color_char, resp.status, resp.status_text
+        )
+    } else {
+        " Response ".to_string()
+    };
+
+    let outer_block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(if is_focused {
+            COLOR_ACTIVE
+        } else {
+            COLOR_BORDER
+        }))
+        .style(Style::default().bg(COLOR_PANEL));
+
+    let inner = outer_block.inner(area);
+    frame.render_widget(outer_block, area);
+
+    let resp_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(2)])
+        .split(inner);
+
+    let resp_tabs = Tabs::new(vec!["Body", "Headers", "Info"])
+        .select(match app.response_tab {
+            ResponseTab::Body => 0,
+            ResponseTab::Headers => 1,
+            ResponseTab::Info => 2,
+        })
+        .style(Style::default().fg(COLOR_DIM))
+        .highlight_style(
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )
+        .divider(Span::styled("|", Style::default().fg(COLOR_BORDER)));
+    frame.render_widget(resp_tabs, resp_chunks[0]);
+
+    if let Some(ref response) = app.current_response {
+        match app.response_tab {
+            ResponseTab::Body => {
+                let body_text = if response.body.is_empty() {
+                    "(empty response body)".to_string()
+                } else {
+                    response.body.clone()
+                };
+
+                let body_para = Paragraph::new(body_text)
+                    .style(Style::default().fg(COLOR_TEXT))
+                    .scroll((app.response_scroll, 0))
+                    .wrap(Wrap { trim: false });
+
+                frame.render_widget(body_para, resp_chunks[1]);
+            }
+            ResponseTab::Headers => {
+                let header_lines: Vec<Line> = response
+                    .headers
+                    .iter()
+                    .map(|(k, v)| {
+                        Line::from(vec![
+                            Span::styled(format!("{}: ", k), Style::default().fg(COLOR_ACTIVE)),
+                            Span::styled(v, Style::default().fg(COLOR_TEXT)),
+                        ])
+                    })
+                    .collect();
+
+                let header_para = Paragraph::new(header_lines)
+                    .scroll((app.response_scroll, 0))
+                    .wrap(Wrap { trim: false });
+
+                frame.render_widget(header_para, resp_chunks[1]);
+            }
+            ResponseTab::Info => {
+                let info_lines = vec![
+                    Line::from(vec![
+                        Span::styled("Status Code:  ", Style::default().fg(COLOR_DIM)),
+                        Span::styled(
+                            format!("{} {}", response.status, response.status_text),
+                            Style::default()
+                                .fg(status_color(response.status))
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("Duration:     ", Style::default().fg(COLOR_DIM)),
+                        Span::styled(
+                            format!("{} ms", response.duration_ms),
+                            Style::default().fg(COLOR_TEXT),
+                        ),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("Size:         ", Style::default().fg(COLOR_DIM)),
+                        Span::styled(
+                            format!("{} bytes", response.size_bytes),
+                            Style::default().fg(COLOR_TEXT),
+                        ),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("Timestamp:    ", Style::default().fg(COLOR_DIM)),
+                        Span::styled(
+                            response
+                                .timestamp
+                                .format("%Y-%m-%d %H:%M:%S UTC")
+                                .to_string(),
+                            Style::default().fg(COLOR_TEXT),
+                        ),
+                    ]),
+                    Line::from(""),
+                    Line::from(vec![
+                        Span::styled("Headers Count:", Style::default().fg(COLOR_DIM)),
+                        Span::styled(
+                            format!(" {}", response.headers.len()),
+                            Style::default().fg(COLOR_TEXT),
+                        ),
+                    ]),
+                ];
+
+                let info_para = Paragraph::new(info_lines).wrap(Wrap { trim: false });
+                frame.render_widget(info_para, resp_chunks[1]);
+            }
+        }
+    } else {
+        let empty_text = if app.is_loading {
+            "⏳ Sending request..."
+        } else {
+            "No response yet. Press Enter to send the current request."
+        };
+        let para = Paragraph::new(empty_text)
+            .style(Style::default().fg(COLOR_DIM))
+            .alignment(Alignment::Center);
+        frame.render_widget(para, resp_chunks[1]);
+    }
+}
+
+// request history
+fn draw_history_panel(frame: &mut Frame, app: &App, area: Rect) {
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .split(area);
+
+    let items: Vec<ListItem> = app
+        .data
+        .history
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| {
+            let is_selected = idx == app.selected_history;
+            let style = if is_selected {
+                Style::default().fg(Color::White).bg(Color::Rgb(50, 40, 80))
+            } else {
+                Style::default().fg(COLOR_TEXT)
+            };
+
+            let status_str = if let Some(ref resp) = entry.response {
+                format!("{}", resp.status)
+            } else {
+                "ERR".to_string()
+            };
+
+            let status_color_val = if let Some(ref resp) = entry.response {
+                status_color(resp.status)
+            } else {
+                COLOR_ERROR
+            };
+
+            let method_col = method_color(&entry.request.method);
+            let time_str = entry.timestamp.format("%H:%M:%S").to_string();
+
+            let url_short = if entry.request.url.len() > 20 {
+                format!("{}...", &entry.request.url[..17])
+            } else {
+                entry.request.url.clone()
+            };
+
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    format!(" {:5}", entry.request.method.as_str()),
+                    Style::default().fg(method_col).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" {:3}", status_str),
+                    Style::default()
+                        .fg(status_color_val)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!(" {} ", time_str), Style::default().fg(COLOR_DIM)),
+                Span::styled(url_short, style),
+            ]))
+        })
+        .collect();
+
+    let list_block = Block::default()
+        .title(" 🕐 History (↑↓ navigate, Enter load, X clear) ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(COLOR_ACTIVE))
+        .style(Style::default().bg(COLOR_PANEL));
+
+    let mut list_state = ListState::default();
+    if !app.data.history.is_empty() {
+        list_state.select(Some(app.selected_history));
+    }
+
+    frame.render_stateful_widget(
+        List::new(items).block(list_block),
+        chunks[0],
+        &mut list_state,
+    );
+
+    if let Some(entry) = app.data.history.get(app.selected_history) {
+        let mut detail_lines = vec![
+            Line::from(vec![
+                Span::styled(" Method: ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    entry.request.method.as_str(),
+                    Style::default()
+                        .fg(method_color(&entry.request.method))
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]),
+            Line::from(vec![
+                Span::styled(" URL:    ", Style::default().fg(COLOR_DIM)),
+                Span::styled(&entry.request.url, Style::default().fg(COLOR_TEXT)),
+            ]),
+            Line::from(vec![
+                Span::styled(" Time:   ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
+                    Style::default().fg(COLOR_TEXT),
+                ),
+            ]),
+        ];
+
+        if let Some(ref resp) = entry.response {
+            detail_lines.push(Line::from(vec![
+                Span::styled(" Status: ", Style::default().fg(COLOR_DIM)),
+                Span::styled(
+                    format!(
+                        "{} {} ({}ms)",
+                        resp.status, resp.status_text, resp.duration_ms
+                    ),
+                    Style::default()
+                        .fg(status_color(resp.status))
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+            detail_lines.push(Line::from(""));
+            detail_lines.push(Line::from(vec![Span::styled(
+                " Response Preview:",
+                Style::default().fg(COLOR_DIM),
+            )]));
+            // Show first few lines of response body
+            for line in resp.body.lines().take(10) {
+                detail_lines.push(Line::from(vec![Span::styled(
+                    format!("  {}", line),
+                    Style::default().fg(COLOR_TEXT),
+                )]));
+            }
+        } else if let Some(ref err) = entry.error {
+            detail_lines.push(Line::from(vec![
+                Span::styled(" Error: ", Style::default().fg(COLOR_DIM)),
+                Span::styled(err, Style::default().fg(COLOR_ERROR)),
+            ]));
+        }
+
+        let detail = Paragraph::new(detail_lines)
+            .block(
+                Block::default()
+                    .title(" Entry Detail ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(COLOR_BORDER))
+                    .style(Style::default().bg(COLOR_PANEL)),
+            )
+            .wrap(Wrap { trim: false });
+
+        frame.render_widget(detail, chunks[1]);
+    }
+}
+
+// Show and edit environments
+fn draw_environments_panel(frame: &mut Frame, app: &App, area: Rect) {
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(25), Constraint::Min(20)])
+        .split(area);
+
+    let env_items: Vec<ListItem> = app
+        .data
+        .environments
+        .iter()
+        .enumerate()
+        .map(|(idx, env)| {
+            let is_selected = idx == app.selected_env;
+            let is_active = app.data.active_environment_id.as_deref() == Some(&env.id);
+
+            let style = if is_selected {
+                Style::default().fg(Color::White).bg(Color::Rgb(50, 40, 80))
+            } else {
+                Style::default().fg(COLOR_TEXT)
+            };
+
+            let active_marker = if is_active { " ●" } else { "  " };
+
+            ListItem::new(Line::from(vec![
+                Span::styled(active_marker, Style::default().fg(COLOR_SUCCESS)),
+                Span::styled(format!(" {}", env.name), style),
+            ]))
+        })
+        .collect();
+
+    let env_list = List::new(env_items).block(
+        Block::default()
+            .title(" 🌍 Environments ")
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(COLOR_ACTIVE))
+            .style(Style::default().bg(COLOR_PANEL)),
+    );
+
+    frame.render_widget(env_list, chunks[0]);
+
+    if let Some(env) = app.data.environments.get(app.selected_env) {
+        let is_active = app.data.active_environment_id.as_deref() == Some(&env.id);
+
+        let mut var_lines = vec![
+            Line::from(vec![
+                Span::styled(
+                    format!(" Environment: {}", env.name),
+                    Style::default().fg(COLOR_TEXT).add_modifier(Modifier::BOLD),
+                ),
+                if is_active {
+                    Span::styled(
+                        " [ACTIVE]",
+                        Style::default()
+                            .fg(COLOR_SUCCESS)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                } else {
+                    Span::styled(
+                        " [inactive - press Enter to activate]",
+                        Style::default().fg(COLOR_DIM),
+                    )
+                },
+            ]),
+            Line::from(""),
+            Line::from(vec![Span::styled(
+                " VARIABLE NAME          VALUE",
+                Style::default().fg(COLOR_DIM).add_modifier(Modifier::BOLD),
+            )]),
+        ];
+
+        let vars = app.get_env_vars_sorted();
+        for (idx, (key, value)) in vars.iter().enumerate() {
+            let is_sel = idx == app.selected_env_var;
+            let style = if is_sel {
+                Style::default().fg(Color::White).bg(Color::Rgb(50, 40, 80))
+            } else {
+                Style::default().fg(COLOR_TEXT)
+            };
+
+            var_lines.push(Line::from(vec![
+                Span::styled(
+                    format!(" {{{{{}}}}} ", &key[..key.len().min(20)]),
+                    Style::default().fg(Color::Rgb(255, 200, 100)),
+                ),
+                Span::styled(format!("= {}", &value[..value.len().min(30)]), style),
+            ]));
+        }
+
+        var_lines.push(Line::from(""));
+        var_lines.push(Line::from(vec![Span::styled(
+            " [A] Add var  [D] Delete var  [Enter] Activate  [N] New env",
+            Style::default().fg(COLOR_DIM),
+        )]));
+
+        let var_widget = Paragraph::new(var_lines)
+            .block(
+                Block::default()
+                    .title(format!(" Variables - Use {{{{VAR_NAME}}}} in requests "))
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(COLOR_BORDER))
+                    .style(Style::default().bg(COLOR_PANEL)),
+            )
+            .wrap(Wrap { trim: false });
+
+        frame.render_widget(var_widget, chunks[1]);
+    } else {
+        let empty = Paragraph::new("No environments yet.\nPress [N] to create one.")
+            .style(Style::default().fg(COLOR_DIM))
+            .block(
+                Block::default()
+                    .title(" Variables ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(COLOR_BORDER))
+                    .style(Style::default().bg(COLOR_PANEL)),
+            );
+        frame.render_widget(empty, chunks[1]);
+    }
+}
+
+// Bottom bar with keyboard shortcuts
+fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
+    let shortcuts = match app.active_panel {
+        ActivePanel::Collections => {
+            " [↑↓] Navigate  [Enter] Open  [c] New Collection  [r] New Request  [Del] Delete  [i] Import  [x] Export  [Tab] Switch Panel  [q] Quit"
+        }
+        ActivePanel::RequestEditor => {
+            " [Enter] Send  [u] Edit URL  [m] Cycle Method  [Tab] Next Tab  [F5] Send  [s] Save  [Esc] Back  [q] Quit"
+        }
+        ActivePanel::Response => " [↑↓] Scroll  [Tab] Next Tab  [Esc] Back to Editor  [q] Quit",
+        ActivePanel::History => {
+            " [↑↓] Navigate  [Enter] Load Request  [x] Clear History  [Esc] Back  [q] Quit"
+        }
+        ActivePanel::Environments => {
+            " [↑↓] Navigate  [Enter] Activate  [n] New Env  [a] Add Var  [d] Delete Var  [Esc] Back"
+        }
+        ActivePanel::Help => " [Esc] Close Help",
+    };
+
+    let env_name = app
+        .get_active_environment()
+        .map(|e| format!(" 🌍 {} |", e.name))
+        .unwrap_or_else(|| " 🌍 No Env |".to_string());
+
+    let status_line = Line::from(vec![
+        Span::styled(&env_name, Style::default().fg(Color::Rgb(100, 200, 255))),
+        Span::styled(shortcuts, Style::default().fg(COLOR_DIM)),
+    ]);
+
+    let status = Paragraph::new(status_line).style(Style::default().bg(COLOR_HEADER_BG));
+
+    frame.render_widget(status, area);
+}
