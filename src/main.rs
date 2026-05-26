@@ -14,6 +14,7 @@ mod app;
 mod http_client;
 mod models;
 mod storage;
+mod ui;
 
 fn main() {
     if let Err(e) = run_app() {
@@ -41,7 +42,7 @@ fn run_app() -> anyhow::Result<()> {
 
     loop {
         terminal.draw(|frame| {
-            // ui::draw(frame, &app);
+            ui::draw(frame, &mut app);
         })?;
 
         if event::poll(Duration::from_millis(100))? {
