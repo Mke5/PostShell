@@ -10,7 +10,7 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 use crate::app::App;
 
 mod app;
-// mod events;
+mod events;
 mod http_client;
 mod models;
 mod storage;
