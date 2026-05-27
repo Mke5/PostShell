@@ -57,7 +57,7 @@ impl Storage {
         Ok(collection)
     }
 
-    pub fn data_dir(&self) -> &PathBuf {
-        &self.data_dir
-    }
+    // pub fn data_dir(&self) -> &PathBuf {
+    //     &self.data_dir
+    // }
 }

@@ -6,7 +6,7 @@ use crate::{
         AppData, AuthType, BodyType, Collection, Environment, HistoryEntry, HttpMethod,
         HttpRequest, HttpResponse, KeyValue,
     },
-    storage::{self, Storage},
+    storage::Storage,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,40 +46,10 @@ pub enum InputMode {
     NewEnvironment,
     EditingEnvVar,
     ImportPath,
-    ExportConfirm,
     EditingHeader,
     EditingParam,
     EditingScript,
     EditingAuthField,
-}
-
-#[derive(Debug, Clone)]
-pub struct Notification {
-    pub message: String,
-    pub is_error: bool,
-    pub created_at: std::time::Instant,
-}
-
-impl Notification {
-    pub fn success(msg: &str) -> Self {
-        Notification {
-            message: msg.to_string(),
-            is_error: false,
-            created_at: std::time::Instant::now(),
-        }
-    }
-
-    pub fn error(msg: &str) -> Self {
-        Notification {
-            message: msg.to_string(),
-            is_error: true,
-            created_at: std::time::Instant::now(),
-        }
-    }
-
-    pub fn is_expired(&self) -> bool {
-        self.created_at.elapsed().as_secs() > 3
-    }
 }
 
 pub struct App {
@@ -109,11 +79,9 @@ pub struct App {
     pub response_scroll: u16,
     pub body_scroll: u16,
 
-    pub editing_key: bool,
-    pub editing_env_key: String,
-    pub import_path: String,
-
-    pub notification: Option<Notification>,
+    // pub editing_key: bool,
+    // pub editing_env_key: String,
+    // pub import_path: String,
     pub should_quit: bool,
 }
 
@@ -140,36 +108,15 @@ impl App {
             selected_env_var: 0,
             selected_header: 0,
             selected_param: 0,
+            body_scroll: 0,
             selected_auth_field: 0,
             response_scroll: 0,
-            body_scroll: 0,
-            editing_key: true,
-            editing_env_key: String::new(),
-            import_path: String::new(),
-            notification: None,
             should_quit: false,
         })
     }
 
     pub fn save(&self) -> Result<()> {
         self.storage.save(&self.data)
-    }
-
-    pub fn show_notification(&mut self, msg: &str, is_error: bool) {
-        self.notification = Some(if is_error {
-            Notification::error(msg)
-        } else {
-            Notification::success(msg)
-        })
-    }
-
-    // called on every frame to cleanup expred notifications
-    pub fn tick(&mut self) {
-        if let Some(ref n) = self.notification {
-            if n.is_expired() {
-                self.notification = None;
-            }
-        }
     }
 
     pub fn get_active_enviroments(&self) -> Option<&Environment> {
@@ -228,14 +175,13 @@ impl App {
                 self.active_panel = ActivePanel::Response;
 
                 let _ = self.save();
-                self.show_notification("Request sent successfully!", false);
+                println!("Request sent successfully!");
             }
             Err(e) => {
                 let history_entry = HistoryEntry::new(request_clone, None, Some(e.to_string()));
                 self.data.history.insert(0, history_entry);
                 let _ = self.save();
-
-                self.show_notification(&format!("Error: {}", e), true);
+                println!("Error: {}", e);
             }
         }
     }
@@ -249,7 +195,7 @@ impl App {
         self.selected_collection = self.data.collections.len() - 1;
         self.selected_request = 0;
         let _ = self.save();
-        self.show_notification(&format!("Collection '{}' created!", name), false);
+        println!("Collection '{}' created!", name);
     }
 
     pub fn create_request(&mut self, name: &str) {
@@ -257,7 +203,7 @@ impl App {
             return;
         }
         if self.data.collections.is_empty() {
-            self.show_notification("Create a collection first!", true);
+            println!("Create a collection first!");
             return;
         }
 
@@ -269,7 +215,7 @@ impl App {
             self.selected_request = self.data.collections[idx].requests.len() - 1;
             self.load_selected_request();
             let _ = self.save();
-            self.show_notification(&format!("Request '{}' created!", name), false);
+            println!("Request '{}' created!", name);
         }
     }
 
@@ -314,7 +260,7 @@ impl App {
                     self.selected_request -= 1;
                 }
                 let _ = self.save();
-                self.show_notification(&format!("Deleted '{}'", name), false);
+                println!("Deleted '{}'", name);
             }
         }
     }
@@ -329,7 +275,7 @@ impl App {
             }
             self.selected_request = 0;
             let _ = self.save();
-            self.show_notification(&format!("Deleted collection '{}'", name), false);
+            println!("Deleted collection '{}'", name);
         }
     }
 
@@ -375,7 +321,7 @@ impl App {
         self.data.environments.push(env);
         self.selected_env = self.data.environments.len() - 1;
         let _ = self.save();
-        self.show_notification(&format!("Environment '{}' created!", name), false);
+        println!("Environment '{}' created!", name);
     }
 
     pub fn set_active_environment(&mut self, idx: usize) {
@@ -383,7 +329,7 @@ impl App {
             self.data.active_environment_id = Some(self.data.environments[idx].id.clone());
             let name = self.data.environments[idx].name.clone();
             let _ = self.save();
-            self.show_notification(&format!("Switched to '{}'", name), false);
+            println!("Switched to '{}'", name);
         }
     }
 
@@ -421,7 +367,7 @@ impl App {
         let name = collection.name.clone();
         self.data.collections.push(collection);
         let _ = self.save();
-        self.show_notification(&format!("Imported '{}'", name), false);
+        println!("Imported '{}'", name);
         Ok(())
     }
 
@@ -432,7 +378,7 @@ impl App {
             self.current_response = self.data.history[idx].response.clone();
             self.active_panel = ActivePanel::RequestEditor;
             self.response_scroll = 0;
-            self.show_notification("Loaded from history", false);
+            println!("Loaded from history");
         }
     }
 
@@ -440,7 +386,7 @@ impl App {
         self.data.history.clear();
         self.selected_history = 0;
         let _ = self.save();
-        self.show_notification("History cleared", false);
+        println!("History cleared");
     }
 
     pub fn collection_next(&mut self) {

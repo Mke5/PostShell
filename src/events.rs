@@ -53,12 +53,38 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> Result<()> {
         ActivePanel::Response => handle_response_keys(app, key),
         ActivePanel::History => handle_history_keys(app, key),
         ActivePanel::Environments => handle_environments_keys(app, key),
-        ActivePanel::Help => {
-            // Any key closes help
-            app.active_panel = ActivePanel::Collections;
-            Ok(())
-        }
+        ActivePanel::Help => handle_help_keys(app, key),
     }
+}
+
+fn handle_help_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('?') => {
+            app.active_panel = ActivePanel::Collections;
+        }
+
+        KeyCode::Up => {
+            if app.body_scroll > 0 {
+                app.body_scroll -= 1;
+            }
+        }
+
+        KeyCode::Down => {
+            app.body_scroll += 1;
+        }
+
+        KeyCode::PageUp => {
+            app.body_scroll = app.body_scroll.saturating_sub(10);
+        }
+
+        KeyCode::PageDown => {
+            app.body_scroll += 10;
+        }
+
+        _ => {}
+    }
+
+    Ok(())
 }
 
 fn handle_input_mode(app: &mut App, key: KeyEvent) -> Result<()> {
@@ -90,7 +116,7 @@ fn handle_input_mode(app: &mut App, key: KeyEvent) -> Result<()> {
                     if !input.is_empty() {
                         match app.import_collection(&input) {
                             Ok(_) => {}
-                            Err(e) => app.show_notification(&format!("Import failed: {}", e), true),
+                            Err(e) => println!("Import failed: {}", e),
                         }
                     }
                 }
@@ -224,8 +250,8 @@ fn handle_collections_keys(app: &mut App, key: KeyEvent) -> Result<()> {
 
         // Export collection
         KeyCode::Char('x') | KeyCode::Char('X') => match app.export_collection() {
-            Ok(path) => app.show_notification(&format!("Exported to: {}", path), false),
-            Err(e) => app.show_notification(&format!("Export failed: {}", e), true),
+            Ok(path) => println!("Exported to: {}", path),
+            Err(e) => println!("Export failed: {}", e),
         },
 
         // Switch to request editor
@@ -298,9 +324,6 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
                     app.input_mode = InputMode::EditingScript;
                     app.input_buffer = app.current_request.pre_request_script.script.clone();
                 }
-                _ => {
-                    app.send_current_request();
-                }
             }
         }
         // Edit the URL (u key)
@@ -321,12 +344,7 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
         // Save the current request
         KeyCode::Char('s') | KeyCode::Char('S') => {
             app.save_current_request();
-            app.show_notification("Request saved!", false);
-        }
-
-        // Send with F5
-        KeyCode::F(5) => {
-            app.send_current_request();
+            println!("Request saved!");
         }
 
         // Tab switches between editor tabs
@@ -460,13 +478,128 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
 }
 
 fn handle_response_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        // Scroll up/down
+        KeyCode::Up => app.scroll_response_up(),
+        KeyCode::Down => app.scroll_response_down(),
+        KeyCode::PageUp => {
+            for _ in 0..10 {
+                app.scroll_response_up();
+            }
+        }
+        KeyCode::PageDown => {
+            for _ in 0..10 {
+                app.scroll_response_down();
+            }
+        }
+
+        // Switch response tabs
+        KeyCode::Tab => {
+            app.response_tab = match app.response_tab {
+                ResponseTab::Body => ResponseTab::Headers,
+                ResponseTab::Headers => ResponseTab::Info,
+                ResponseTab::Info => ResponseTab::Body,
+            };
+        }
+
+        // Go back to editor
+        KeyCode::Esc => {
+            app.active_panel = ActivePanel::RequestEditor;
+        }
+
+        _ => {}
+    }
     Ok(())
 }
 
 fn handle_history_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        KeyCode::Up => app.history_prev(),
+        KeyCode::Down => app.history_next(),
+
+        // Load request from history
+        KeyCode::Enter => {
+            app.load_from_history();
+        }
+
+        // Clear all history
+        KeyCode::Char('x') | KeyCode::Char('X') => {
+            app.clear_history();
+        }
+
+        // Go back
+        KeyCode::Esc => {
+            app.active_panel = ActivePanel::Collections;
+        }
+
+        _ => {}
+    }
     Ok(())
 }
 
 fn handle_environments_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        // Navigate environments
+        KeyCode::Up => {
+            if app.selected_env > 0 {
+                app.selected_env -= 1;
+            }
+        }
+        KeyCode::Down => {
+            if !app.data.environments.is_empty() {
+                app.selected_env = (app.selected_env + 1).min(app.data.environments.len() - 1);
+            }
+        }
+
+        // Activate selected environment
+        KeyCode::Enter => {
+            app.set_active_environment(app.selected_env);
+        }
+
+        // New environment
+        KeyCode::Char('n') | KeyCode::Char('N') => {
+            app.input_mode = InputMode::NewEnvironment;
+            app.input_buffer.clear();
+        }
+
+        // Add variable
+        KeyCode::Char('a') | KeyCode::Char('A') => {
+            app.input_mode = InputMode::EditingEnvVar;
+            app.input_buffer.clear();
+            println!("Enter as: KEY=VALUE");
+        }
+
+        // Delete variable
+        KeyCode::Char('d') | KeyCode::Delete => {
+            let vars = app.get_env_vars_sorted();
+            if let Some((key, _)) = vars.get(app.selected_env_var) {
+                let key = key.clone();
+                app.remove_env_variable(&key);
+                if app.selected_env_var > 0 {
+                    app.selected_env_var -= 1;
+                }
+            }
+        }
+
+        // Navigate variables
+        KeyCode::Left => {
+            if app.selected_env_var > 0 {
+                app.selected_env_var -= 1;
+            }
+        }
+        KeyCode::Right => {
+            let count = app.get_env_vars_sorted().len();
+            if count > 0 {
+                app.selected_env_var = (app.selected_env_var + 1).min(count - 1);
+            }
+        }
+
+        // Go back
+        KeyCode::Esc => {
+            app.active_panel = ActivePanel::Collections;
+        }
+
+        _ => {}
+    }
     Ok(())
 }

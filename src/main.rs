@@ -53,14 +53,12 @@ fn run_app() -> anyhow::Result<()> {
                     {
                         break;
                     }
-                    // events::handle_key(&mut app, key)?;
+                    events::handle_key(&mut app, key)?;
                 }
                 Event::Resize(_, _) => {}
                 _ => {}
             }
         }
-
-        app.tick();
 
         if app.should_quit {
             break;

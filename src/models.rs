@@ -108,14 +108,14 @@ impl Default for AuthType {
 }
 
 impl AuthType {
-    pub fn as_str(&self) -> &str {
-        match self {
-            AuthType::None => "None",
-            AuthType::ApiKey => "API Key",
-            AuthType::BearerToken => "Bearer Token",
-            AuthType::BasicAuth => "Basic Auth",
-        }
-    }
+    // pub fn as_str(&self) -> &str {
+    //     match self {
+    //         AuthType::None => "None",
+    //         AuthType::ApiKey => "API Key",
+    //         AuthType::BearerToken => "Bearer Token",
+    //         AuthType::BasicAuth => "Basic Auth",
+    //     }
+    // }
 
     pub fn all() -> Vec<AuthType> {
         vec![

@@ -65,10 +65,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_main_content(frame, app, main_chunks[1]);
     draw_status_bar(frame, app, main_chunks[2]);
 
-    if let Some(ref notification) = app.notification {
-        draw_notification(frame, notification, size);
-    }
-
     match app.input_mode {
         InputMode::NewCollection
         | InputMode::NewRequest
@@ -80,7 +76,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     if app.active_panel == ActivePanel::Help {
-        draw_help_popup(frame, size);
+        draw_help_popup(app, frame, size);
     }
 }
 
@@ -1230,45 +1226,6 @@ fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(status, area);
 }
 
-fn draw_notification(frame: &mut Frame, notification: &crate::app::Notification, area: Rect) {
-    let color = if notification.is_error {
-        COLOR_ERROR
-    } else {
-        COLOR_SUCCESS
-    };
-    let icon = if notification.is_error {
-        "✗ "
-    } else {
-        "✓ "
-    };
-
-    let msg = format!("{}{}", icon, notification.message);
-    let width = (msg.len() as u16 + 4).min(area.width - 4);
-    let x = area.x + (area.width - width) / 2;
-    let y = area.y + 1;
-
-    let notif_area = Rect {
-        x,
-        y,
-        width,
-        height: 3,
-    };
-
-    frame.render_widget(Clear, notif_area);
-
-    let notif = Paragraph::new(format!(" {} ", msg))
-        .style(Style::default().fg(Color::Black).bg(color))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(color))
-                .style(Style::default().bg(color)),
-        )
-        .alignment(Alignment::Center);
-
-    frame.render_widget(notif, notif_area);
-}
-
 fn draw_input_popup(frame: &mut Frame, app: &App, area: Rect) {
     let title = match app.input_mode {
         InputMode::NewCollection => " New Collection Name ",
@@ -1350,7 +1307,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
 }
 
 // help screen with all keyboard shortcuts
-fn draw_help_popup(frame: &mut Frame, area: Rect) {
+fn draw_help_popup(app: &App, frame: &mut Frame, area: Rect) {
     let popup_area = centered_rect(70, 80, area);
     frame.render_widget(Clear, popup_area);
 
@@ -1522,7 +1479,9 @@ fn draw_help_popup(frame: &mut Frame, area: Rect) {
         )]),
     ];
 
-    let help_para = Paragraph::new(help_text).wrap(Wrap { trim: false });
+    let help_para = Paragraph::new(help_text)
+        .wrap(Wrap { trim: true })
+        .scroll((app.body_scroll, 0));
 
     frame.render_widget(help_para, inner);
 }
