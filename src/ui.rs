@@ -65,23 +65,23 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_main_content(frame, app, main_chunks[1]);
     draw_status_bar(frame, app, main_chunks[2]);
 
-    // if let Some(ref notification) = app.notification {
-    //     draw_notification(frame, notification, size);
-    // }
+    if let Some(ref notification) = app.notification {
+        draw_notification(frame, notification, size);
+    }
 
-    // match app.input_mode {
-    //     InputMode::NewCollection
-    //     | InputMode::NewRequest
-    //     | InputMode::NewEnvironment
-    //     | InputMode::ImportPath => {
-    //         draw_input_popup(frame, app, size);
-    //     }
-    //     _ => {}
-    // }
+    match app.input_mode {
+        InputMode::NewCollection
+        | InputMode::NewRequest
+        | InputMode::NewEnvironment
+        | InputMode::ImportPath => {
+            draw_input_popup(frame, app, size);
+        }
+        _ => {}
+    }
 
-    // if app.active_panel == ActivePanel::Help {
-    //     draw_help_popup(frame, size);
-    // }
+    if app.active_panel == ActivePanel::Help {
+        draw_help_popup(frame, size);
+    }
 }
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
@@ -1228,4 +1228,301 @@ fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     let status = Paragraph::new(status_line).style(Style::default().bg(COLOR_HEADER_BG));
 
     frame.render_widget(status, area);
+}
+
+fn draw_notification(frame: &mut Frame, notification: &crate::app::Notification, area: Rect) {
+    let color = if notification.is_error {
+        COLOR_ERROR
+    } else {
+        COLOR_SUCCESS
+    };
+    let icon = if notification.is_error {
+        "✗ "
+    } else {
+        "✓ "
+    };
+
+    let msg = format!("{}{}", icon, notification.message);
+    let width = (msg.len() as u16 + 4).min(area.width - 4);
+    let x = area.x + (area.width - width) / 2;
+    let y = area.y + 1;
+
+    let notif_area = Rect {
+        x,
+        y,
+        width,
+        height: 3,
+    };
+
+    frame.render_widget(Clear, notif_area);
+
+    let notif = Paragraph::new(format!(" {} ", msg))
+        .style(Style::default().fg(Color::Black).bg(color))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(color))
+                .style(Style::default().bg(color)),
+        )
+        .alignment(Alignment::Center);
+
+    frame.render_widget(notif, notif_area);
+}
+
+fn draw_input_popup(frame: &mut Frame, app: &App, area: Rect) {
+    let title = match app.input_mode {
+        InputMode::NewCollection => " New Collection Name ",
+        InputMode::NewRequest => " New Request Name ",
+        InputMode::NewEnvironment => " New Environment Name ",
+        InputMode::ImportPath => " Import File Path ",
+        _ => " Input ",
+    };
+
+    let popup_area = centered_rect(50, 7, area);
+    frame.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .title(title)
+        .title_style(
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(COLOR_ACTIVE))
+        .style(Style::default().bg(Color::Rgb(25, 25, 45)));
+
+    let inner = block.inner(popup_area);
+    frame.render_widget(block, popup_area);
+
+    let cursor_char = if (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        / 500)
+        % 2
+        == 0
+    {
+        "│"
+    } else {
+        " "
+    };
+
+    let input_text = format!(" {}{}  ", app.input_buffer, cursor_char);
+
+    let input_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    let input_widget = Paragraph::new(input_text)
+        .style(Style::default().fg(Color::White).bg(Color::Rgb(40, 40, 70)));
+    frame.render_widget(input_widget, input_chunks[1]);
+
+    let hint =
+        Paragraph::new(" [Enter] Confirm  [Esc] Cancel").style(Style::default().fg(COLOR_DIM));
+    frame.render_widget(hint, input_chunks[2]);
+}
+
+// returns a rectangle in the center of the parent
+fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(r);
+
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(popup_layout[1])[1]
+}
+
+// help screen with all keyboard shortcuts
+fn draw_help_popup(frame: &mut Frame, area: Rect) {
+    let popup_area = centered_rect(70, 80, area);
+    frame.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .title(" ❓ API Client Help - Keyboard Shortcuts ")
+        .title_style(
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(COLOR_ACTIVE))
+        .style(Style::default().bg(Color::Rgb(20, 20, 38)));
+
+    let inner = block.inner(popup_area);
+    frame.render_widget(block, popup_area);
+
+    let help_text = vec![
+        Line::from(vec![Span::styled(
+            "  GLOBAL",
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            "    q / Ctrl+C    Quit the application",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Tab           Switch between panels",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    ?             Show/hide this help",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Esc           Go back / cancel",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            "  COLLECTIONS PANEL",
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            "    ↑ ↓           Navigate collections and requests",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Enter         Open/load selected request",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    c             Create new collection",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    r             Create new request",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Del           Delete selected item",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    i             Import collection from file",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    x             Export current collection",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            "  REQUEST EDITOR",
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Enter / F5    Send the request",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    u             Edit the URL",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    m             Cycle HTTP method (GET→POST→PUT...)",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    M             Cycle method backwards",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    s             Save request to collection",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Tab           Switch between Params/Headers/Body/Auth/Script tabs",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    a             Add row (params/headers tab)",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    d             Delete selected row",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Space         Toggle enabled/disabled",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    t             Cycle body type (body tab)",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    T             Cycle auth type (auth tab)",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            "  NAVIGATION",
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            "    h / H         Open History panel",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    e / E         Open Environments panel",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            "  ENVIRONMENTS ({{VAR_NAME}} in requests)",
+            Style::default()
+                .fg(COLOR_ACTIVE)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            "    n             New environment",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    Enter         Activate selected environment",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    a             Add variable",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(vec![Span::styled(
+            "    d             Delete variable",
+            Style::default().fg(COLOR_TEXT),
+        )]),
+        Line::from(""),
+        Line::from(vec![Span::styled(
+            "  Press Esc to close this help screen",
+            Style::default().fg(COLOR_DIM),
+        )]),
+    ];
+
+    let help_para = Paragraph::new(help_text).wrap(Wrap { trim: false });
+
+    frame.render_widget(help_para, inner);
 }
