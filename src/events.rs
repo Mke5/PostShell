@@ -1,0 +1,472 @@
+use anyhow::Result;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::app::{ActivePanel, App, InputMode, RequestTab, ResponseTab};
+use crate::models::AuthType;
+
+// called everytime a key is pressed, dispatches to the appropriate handler based on input mode
+pub fn handle_key(app: &mut App, key: KeyEvent) -> Result<()> {
+    match app.input_mode {
+        InputMode::Normal => {} // Fall through to main handler
+        _ => {
+            return handle_input_mode(app, key);
+        }
+    }
+
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Char('Q') => {
+            if key.modifiers.contains(KeyModifiers::CONTROL) || key.code == KeyCode::Char('q') {
+                app.should_quit = true;
+                return Ok(());
+            }
+        }
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.should_quit = true;
+            return Ok(());
+        }
+        KeyCode::Char('?') => {
+            if app.active_panel == ActivePanel::Help {
+                app.active_panel = ActivePanel::Collections;
+            } else {
+                app.active_panel = ActivePanel::Help;
+            }
+            return Ok(());
+        }
+        KeyCode::Char('h') | KeyCode::Char('H') => {
+            if app.active_panel != ActivePanel::History {
+                app.active_panel = ActivePanel::History;
+            }
+            return Ok(());
+        }
+        KeyCode::Char('e') | KeyCode::Char('E') => {
+            if app.active_panel != ActivePanel::Environments {
+                app.active_panel = ActivePanel::Environments;
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    match app.active_panel {
+        ActivePanel::Collections => handle_collections_keys(app, key),
+        ActivePanel::RequestEditor => handle_request_editor_keys(app, key),
+        ActivePanel::Response => handle_response_keys(app, key),
+        ActivePanel::History => handle_history_keys(app, key),
+        ActivePanel::Environments => handle_environments_keys(app, key),
+        ActivePanel::Help => {
+            // Any key closes help
+            app.active_panel = ActivePanel::Collections;
+            Ok(())
+        }
+    }
+}
+
+fn handle_input_mode(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        KeyCode::Char(c) => {
+            app.input_buffer.push(c);
+        }
+        KeyCode::Backspace => {
+            app.input_buffer.pop();
+        }
+        KeyCode::Enter => {
+            let input = app.input_buffer.trim().to_string();
+            let mode = app.input_mode.clone();
+
+            app.input_mode = InputMode::Normal;
+            app.input_buffer.clear();
+
+            match mode {
+                InputMode::NewCollection => {
+                    app.create_collection(&input);
+                }
+                InputMode::NewRequest => {
+                    app.create_request(&input);
+                }
+                InputMode::NewEnvironment => {
+                    app.create_environment(&input);
+                }
+                InputMode::ImportPath => {
+                    if !input.is_empty() {
+                        match app.import_collection(&input) {
+                            Ok(_) => {}
+                            Err(e) => app.show_notification(&format!("Import failed: {}", e), true),
+                        }
+                    }
+                }
+                InputMode::EditingUrl => {
+                    app.current_request.url = input;
+                }
+                InputMode::EditingBody => {
+                    // For body, we append (multi-line)
+                    // The text is already in the buffer
+                    app.current_request.body = input;
+                }
+                InputMode::EditingEnvVar => {
+                    let parts: Vec<&str> = input.splitn(2, '=').collect();
+                    if parts.len() == 2 {
+                        app.add_env_variable(parts[0].trim(), parts[1].trim());
+                    } else if !input.is_empty() {
+                        app.add_env_variable(&input, "");
+                    }
+                }
+                InputMode::EditingHeader => {
+                    // "KEY=VALUE" format
+                    let parts: Vec<&str> = input.splitn(2, '=').collect();
+                    let idx = app.selected_header;
+                    if idx < app.current_request.headers.len() {
+                        if parts.len() == 2 {
+                            app.current_request.headers[idx].key = parts[0].trim().to_string();
+                            app.current_request.headers[idx].value = parts[1].trim().to_string();
+                        } else {
+                            app.current_request.headers[idx].key = input;
+                        }
+                    }
+                }
+                InputMode::EditingParam => {
+                    let parts: Vec<&str> = input.splitn(2, '=').collect();
+                    let idx = app.selected_param;
+                    if idx < app.current_request.params.len() {
+                        if parts.len() == 2 {
+                            app.current_request.params[idx].key = parts[0].trim().to_string();
+                            app.current_request.params[idx].value = parts[1].trim().to_string();
+                        } else {
+                            app.current_request.params[idx].key = input;
+                        }
+                    }
+                }
+                InputMode::EditingScript => {
+                    app.current_request.pre_request_script.script = input;
+                }
+                InputMode::EditingAuthField => {
+                    apply_auth_field(app, &input);
+                }
+                InputMode::EditingRequestName => {
+                    app.current_request.name = input;
+                }
+                _ => {}
+            }
+        }
+        KeyCode::Esc => {
+            app.input_mode = InputMode::Normal;
+            app.input_buffer.clear();
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+// Apply entered text to the right auth field
+fn apply_auth_field(app: &mut App, value: &str) {
+    match app.current_request.auth.auth_type {
+        AuthType::ApiKey => {
+            if app.selected_auth_field == 0 {
+                app.current_request.auth.api_key_name = value.to_string();
+            } else {
+                app.current_request.auth.api_key_value = value.to_string();
+            }
+        }
+        AuthType::BearerToken => {
+            app.current_request.auth.bearer_token = value.to_string();
+        }
+        AuthType::BasicAuth => {
+            if app.selected_auth_field == 0 {
+                app.current_request.auth.username = value.to_string();
+            } else {
+                app.current_request.auth.password = value.to_string();
+            }
+        }
+        AuthType::None => {}
+    }
+}
+
+// key handler for sidebar panel
+fn handle_collections_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        // navigation
+        KeyCode::Up => app.request_prev(),
+        KeyCode::Down => app.request_next(),
+        KeyCode::Left => app.collection_prev(),
+        KeyCode::Right => app.collection_next(),
+
+        // Open the selected request
+        KeyCode::Enter => {
+            app.load_selected_request();
+        }
+
+        // Create new collection
+        KeyCode::Char('c') => {
+            app.input_mode = InputMode::NewCollection;
+            app.input_buffer.clear();
+        }
+
+        // Create new request
+        KeyCode::Char('r') => {
+            app.input_mode = InputMode::NewRequest;
+            app.input_buffer.clear();
+        }
+
+        // Delete
+        KeyCode::Delete | KeyCode::Backspace => {
+            app.delete_selected_request();
+        }
+
+        // Delete collection
+        KeyCode::Char('D') => {
+            app.delete_selected_collection();
+        }
+
+        // Import collection
+        KeyCode::Char('i') | KeyCode::Char('I') => {
+            app.input_mode = InputMode::ImportPath;
+            app.input_buffer.clear();
+        }
+
+        // Export collection
+        KeyCode::Char('x') | KeyCode::Char('X') => match app.export_collection() {
+            Ok(path) => app.show_notification(&format!("Exported to: {}", path), false),
+            Err(e) => app.show_notification(&format!("Export failed: {}", e), true),
+        },
+
+        // Switch to request editor
+        KeyCode::Tab => {
+            app.active_panel = ActivePanel::RequestEditor;
+        }
+
+        _ => {}
+    }
+
+    Ok(())
+}
+
+// Keys for the request editor
+fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    match key.code {
+        // SEND the request (Enter or F5)
+        KeyCode::Enter | KeyCode::F(5) => {
+            // If in params/headers tab and a row is selected, edit it
+            match app.request_tab {
+                RequestTab::Params => {
+                    if !app.current_request.params.is_empty() {
+                        let idx = app.selected_param;
+                        if idx < app.current_request.params.len() {
+                            let current = format!(
+                                "{}={}",
+                                app.current_request.params[idx].key,
+                                app.current_request.params[idx].value
+                            );
+                            app.input_mode = InputMode::EditingParam;
+                            app.input_buffer = current;
+                            return Ok(());
+                        }
+                    }
+                    app.send_current_request();
+                }
+                RequestTab::Headers => {
+                    if !app.current_request.headers.is_empty() {
+                        let idx = app.selected_header;
+                        if idx < app.current_request.headers.len() {
+                            let current = format!(
+                                "{}={}",
+                                app.current_request.headers[idx].key,
+                                app.current_request.headers[idx].value
+                            );
+                            app.input_mode = InputMode::EditingHeader;
+                            app.input_buffer = current;
+                            return Ok(());
+                        }
+                    }
+                    app.send_current_request();
+                }
+                RequestTab::Body => {
+                    app.input_mode = InputMode::EditingBody;
+                    app.input_buffer = app.current_request.body.clone();
+                }
+                RequestTab::Auth => {
+                    // Edit first field
+                    app.selected_auth_field = 0;
+                    app.input_mode = InputMode::EditingAuthField;
+                    let current = match app.current_request.auth.auth_type {
+                        AuthType::ApiKey => app.current_request.auth.api_key_name.clone(),
+                        AuthType::BearerToken => app.current_request.auth.bearer_token.clone(),
+                        AuthType::BasicAuth => app.current_request.auth.username.clone(),
+                        AuthType::None => String::new(),
+                    };
+                    app.input_buffer = current;
+                }
+                RequestTab::Script => {
+                    app.input_mode = InputMode::EditingScript;
+                    app.input_buffer = app.current_request.pre_request_script.script.clone();
+                }
+                _ => {
+                    app.send_current_request();
+                }
+            }
+        }
+        // Edit the URL (u key)
+        KeyCode::Char('u') | KeyCode::Char('U') => {
+            app.input_mode = InputMode::EditingUrl;
+            app.input_buffer = app.current_request.url.clone();
+        }
+        // Cycle HTTP method forward
+        KeyCode::Char('m') => {
+            app.cycle_method_forward();
+        }
+
+        // Cycle HTTP method backward
+        KeyCode::Char('M') => {
+            app.cycle_method_backward();
+        }
+
+        // Save the current request
+        KeyCode::Char('s') | KeyCode::Char('S') => {
+            app.save_current_request();
+            app.show_notification("Request saved!", false);
+        }
+
+        // Send with F5
+        KeyCode::F(5) => {
+            app.send_current_request();
+        }
+
+        // Tab switches between editor tabs
+        KeyCode::Tab => {
+            app.request_tab = match app.request_tab {
+                RequestTab::Params => RequestTab::Headers,
+                RequestTab::Headers => RequestTab::Body,
+                RequestTab::Body => RequestTab::Auth,
+                RequestTab::Auth => RequestTab::Script,
+                RequestTab::Script => RequestTab::Params,
+            };
+        }
+
+        // 't' cycles body type (in body tab)
+        KeyCode::Char('t') => {
+            if app.request_tab == RequestTab::Body {
+                app.cycle_body_type();
+            }
+        }
+
+        // 'T' cycles auth type (in auth tab)
+        KeyCode::Char('T') => {
+            if app.request_tab == RequestTab::Auth {
+                app.cycle_auth_type();
+            }
+        }
+
+        // 'a' adds a row (headers/params tab)
+        KeyCode::Char('a') | KeyCode::Char('A') => match app.request_tab {
+            RequestTab::Headers => app.add_header(),
+            RequestTab::Params => app.add_param(),
+            _ => {}
+        },
+
+        // 'd' deletes selected row
+        KeyCode::Delete | KeyCode::Char('d') => match app.request_tab {
+            RequestTab::Headers => app.remove_header(),
+            RequestTab::Params => app.remove_param(),
+            _ => {}
+        },
+
+        // Navigate rows in headers/params tabs
+        KeyCode::Up => match app.request_tab {
+            RequestTab::Headers => {
+                if app.selected_header > 0 {
+                    app.selected_header -= 1;
+                }
+            }
+            RequestTab::Params => {
+                if app.selected_param > 0 {
+                    app.selected_param -= 1;
+                }
+            }
+            _ => {}
+        },
+        KeyCode::Down => match app.request_tab {
+            RequestTab::Headers => {
+                if !app.current_request.headers.is_empty() {
+                    app.selected_header =
+                        (app.selected_header + 1).min(app.current_request.headers.len() - 1);
+                }
+            }
+            RequestTab::Params => {
+                if !app.current_request.params.is_empty() {
+                    app.selected_param =
+                        (app.selected_param + 1).min(app.current_request.params.len() - 1);
+                }
+            }
+            _ => {}
+        },
+
+        // Toggle enabled/disabled
+        KeyCode::Char(' ') => match app.request_tab {
+            RequestTab::Headers => {
+                let idx = app.selected_header;
+                if idx < app.current_request.headers.len() {
+                    app.current_request.headers[idx].enabled ^= true;
+                }
+            }
+            RequestTab::Params => {
+                let idx = app.selected_param;
+                if idx < app.current_request.params.len() {
+                    app.current_request.params[idx].enabled ^= true;
+                }
+            }
+            RequestTab::Script => {
+                app.current_request.pre_request_script.enabled ^= true;
+            }
+            _ => {}
+        },
+
+        // Edit auth fields with 1/2 keys
+        KeyCode::Char('1') if app.request_tab == RequestTab::Auth => {
+            app.selected_auth_field = 0;
+            app.input_mode = InputMode::EditingAuthField;
+            let current = match app.current_request.auth.auth_type {
+                AuthType::ApiKey => app.current_request.auth.api_key_name.clone(),
+                AuthType::BearerToken => app.current_request.auth.bearer_token.clone(),
+                AuthType::BasicAuth => app.current_request.auth.username.clone(),
+                AuthType::None => String::new(),
+            };
+            app.input_buffer = current;
+        }
+
+        KeyCode::Char('2') if app.request_tab == RequestTab::Auth => {
+            app.selected_auth_field = 1;
+            app.input_mode = InputMode::EditingAuthField;
+            let current = match app.current_request.auth.auth_type {
+                AuthType::ApiKey => app.current_request.auth.api_key_value.clone(),
+                AuthType::BearerToken => app.current_request.auth.bearer_token.clone(),
+                AuthType::BasicAuth => app.current_request.auth.password.clone(),
+                AuthType::None => String::new(),
+            };
+            app.input_buffer = current;
+        }
+
+        // Rename request
+        KeyCode::Char('n') => {
+            app.input_mode = InputMode::EditingRequestName;
+            app.input_buffer = app.current_request.name.clone();
+        }
+
+        // Go back to Collections panel
+        KeyCode::Esc => {
+            app.active_panel = ActivePanel::Collections;
+        }
+
+        _ => {}
+    }
+    Ok(())
+}
+
+fn handle_response_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    Ok(())
+}
+
+fn handle_history_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    Ok(())
+}
+
+fn handle_environments_keys(app: &mut App, key: KeyEvent) -> Result<()> {
+    Ok(())
+}
