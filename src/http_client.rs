@@ -222,7 +222,8 @@ pub fn send_request(request: &HttpRequest, env: Option<&Environment>) -> Result<
     }
 
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(30)) // Wait max 30 seconds
+        .timeout(std::time::Duration::from_secs(30))
+        .cookie_store(true)
         .build()?;
 
     let mut request_builder = match request.method {
