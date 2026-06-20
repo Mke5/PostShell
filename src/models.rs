@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[allow(clippy::upper_case_acronyms)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum HttpMethod {
+    #[default]
     GET,
     POST,
     PUT,
@@ -44,24 +46,13 @@ impl HttpMethod {
     }
 }
 
-impl Default for HttpMethod {
-    fn default() -> Self {
-        HttpMethod::GET
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum BodyType {
+    #[default]
     None,
     Json,
     FormData,
     Raw,
-}
-
-impl Default for BodyType {
-    fn default() -> Self {
-        BodyType::None
-    }
 }
 
 impl BodyType {
@@ -93,30 +84,16 @@ impl BodyType {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum AuthType {
+    #[default]
     None,
     ApiKey,
     BearerToken,
     BasicAuth,
 }
 
-impl Default for AuthType {
-    fn default() -> Self {
-        AuthType::None
-    }
-}
-
 impl AuthType {
-    // pub fn as_str(&self) -> &str {
-    //     match self {
-    //         AuthType::None => "None",
-    //         AuthType::ApiKey => "API Key",
-    //         AuthType::BearerToken => "Bearer Token",
-    //         AuthType::BasicAuth => "Basic Auth",
-    //     }
-    // }
-
     pub fn all() -> Vec<AuthType> {
         vec![
             AuthType::None,

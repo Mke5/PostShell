@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use anyhow::{Ok, Result};
+use anyhow::Result;
 
 use crate::{
     http_client,
@@ -124,14 +124,6 @@ impl App {
         self.status_message = Some((msg.to_string(), Instant::now()));
     }
 
-    pub fn get_active_enviroments(&self) -> Option<&Environment> {
-        if let Some(ref env_id) = self.data.active_environment_id {
-            self.data.environments.iter().find(|e| &e.id == env_id)
-        } else {
-            None
-        }
-    }
-
     pub fn get_active_environment(&self) -> Option<&Environment> {
         if let Some(ref env_id) = self.data.active_environment_id {
             self.data.environments.iter().find(|e| &e.id == env_id)
@@ -144,7 +136,7 @@ impl App {
         self.is_loading = true;
         self.current_response = None;
 
-        let mut env_clone = self.get_active_enviroments().cloned();
+        let mut env_clone = self.get_active_environment().cloned();
 
         if self.current_request.pre_request_script.enabled {
             let script = self.current_request.pre_request_script.script.clone();
@@ -243,13 +235,12 @@ impl App {
         let col_idx = self.selected_collection;
         let req_idx = self.selected_request;
 
-        if col_idx < self.data.collections.len() {
-            if req_idx < self.data.collections[col_idx].requests.len() {
+        if col_idx < self.data.collections.len()
+            && req_idx < self.data.collections[col_idx].requests.len() {
                 self.current_request.updated_at = chrono::Utc::now();
                 self.data.collections[col_idx].requests[req_idx] = self.current_request.clone();
                 let _ = self.save();
             }
-        }
     }
 
     pub fn delete_selected_request(&mut self) {

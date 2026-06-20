@@ -393,11 +393,10 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
                     app.selected_header -= 1;
                 }
             }
-            RequestTab::Params => {
-                if app.selected_param > 0 {
+            RequestTab::Params
+                if app.selected_param > 0 => {
                     app.selected_param -= 1;
                 }
-            }
             _ => {}
         },
         KeyCode::Down => match app.request_tab {
@@ -407,12 +406,11 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
                         (app.selected_header + 1).min(app.current_request.headers.len() - 1);
                 }
             }
-            RequestTab::Params => {
-                if !app.current_request.params.is_empty() {
+            RequestTab::Params
+                if !app.current_request.params.is_empty() => {
                     app.selected_param =
                         (app.selected_param + 1).min(app.current_request.params.len() - 1);
                 }
-            }
             _ => {}
         },
 

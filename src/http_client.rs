@@ -1,7 +1,7 @@
 use anyhow::Result;
 use base64::Engine;
 use std::collections::HashMap;
-use tokio::time::Instant;
+use std::time::Instant;
 
 use crate::models::{AuthType, BodyType, Environment, HttpRequest, HttpResponse};
 
@@ -197,23 +197,4 @@ pub fn format_json(json_str: &str) -> String {
     }
 }
 
-#[allow(dead_code)]
-pub fn get_status_description(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        201 => "Created",
-        204 => "No Content",
-        301 => "Moved Permanently",
-        302 => "Found (Redirect)",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        429 => "Too Many Requests",
-        500 => "Internal Server Error",
-        502 => "Bad Gateway",
-        503 => "Service Unavailable",
-        _ => "Unknown Status",
-    }
-}
+

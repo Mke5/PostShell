@@ -48,11 +48,10 @@ fn status_color(status: u16) -> Color {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
-    if let Some((_, time)) = app.status_message {
-        if time.elapsed() > std::time::Duration::from_secs(3) {
+    if let Some((_, time)) = app.status_message
+        && time.elapsed() > std::time::Duration::from_secs(3) {
             app.status_message = None;
         }
-    }
 
     let size = frame.size();
 
@@ -1176,7 +1175,7 @@ fn draw_environments_panel(frame: &mut Frame, app: &App, area: Rect) {
         let var_widget = Paragraph::new(var_lines)
             .block(
                 Block::default()
-                    .title(format!(" Variables - Use {{{{VAR_NAME}}}} in requests "))
+                    .title(" Variables - Use {{VAR_NAME}} in requests ".to_string())
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(COLOR_BORDER))
                     .style(Style::default().bg(COLOR_PANEL)),
@@ -1267,10 +1266,7 @@ fn draw_input_popup(frame: &mut Frame, app: &App, area: Rect) {
     let cursor_char = if (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis()
-        / 500)
-        % 2
-        == 0
+        .as_millis() / 500).is_multiple_of(2)
     {
         "│"
     } else {
