@@ -11,6 +11,27 @@ use crate::{
     models::{AuthType, BodyType, HttpMethod},
 };
 
+use unicode_width::UnicodeWidthChar;
+
+fn truncate(s: &str, max_width: usize) -> String {
+    let mut w = 0usize;
+    let mut result = String::new();
+    let mut truncated = false;
+    for c in s.chars() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw > max_width.saturating_sub(1) {
+            truncated = true;
+            break;
+        }
+        w += cw;
+        result.push(c);
+    }
+    if truncated {
+        result.push('…');
+    }
+    result
+}
+
 const COLOR_BG: Color = Color::Rgb(18, 18, 24); // Dark background
 const COLOR_PANEL: Color = Color::Rgb(28, 28, 38); // Panel background
 const COLOR_BORDER: Color = Color::Rgb(60, 60, 90); // Default border
@@ -269,11 +290,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     Style::default().fg(req_color).add_modifier(Modifier::BOLD),
                 );
 
-                let name = if request.name.len() > 15 {
-                    format!("{}...", &request.name[..12])
-                } else {
-                    request.name.clone()
-                };
+                let name = truncate(&request.name, 15);
 
                 let name_span = Span::styled(format!(" {}", name), req_style);
 
@@ -407,11 +424,11 @@ fn draw_params_tab(frame: &mut Frame, app: &App, area: Rect) {
 
         lines.push(Line::from(vec![
             Span::styled(
-                format!(" {:<20}", &key_display[..key_display.len().min(20)]),
+                format!(" {:<20}", truncate(key_display, 20)),
                 style,
             ),
             Span::styled(
-                format!(" {:<20}", &val_display[..val_display.len().min(20)]),
+                format!(" {:<20}", truncate(val_display, 20)),
                 style,
             ),
             Span::styled(
@@ -475,11 +492,11 @@ fn draw_headers_tab(frame: &mut Frame, app: &App, area: Rect) {
 
         lines.push(Line::from(vec![
             Span::styled(
-                format!(" {:<20}", &key_display[..key_display.len().min(20)]),
+                format!(" {:<20}", truncate(key_display, 20)),
                 style,
             ),
             Span::styled(
-                format!(" {:<20}", &val_display[..val_display.len().min(20)]),
+                format!(" {:<20}", truncate(val_display, 20)),
                 style,
             ),
             Span::styled(
@@ -967,11 +984,7 @@ fn draw_history_panel(frame: &mut Frame, app: &App, area: Rect) {
             let method_col = method_color(&entry.request.method);
             let time_str = entry.timestamp.format("%H:%M:%S").to_string();
 
-            let url_short = if entry.request.url.len() > 20 {
-                format!("{}...", &entry.request.url[..17])
-            } else {
-                entry.request.url.clone()
-            };
+            let url_short = truncate(&entry.request.url, 20);
 
             ListItem::new(Line::from(vec![
                 Span::styled(
@@ -1159,10 +1172,10 @@ fn draw_environments_panel(frame: &mut Frame, app: &App, area: Rect) {
 
             var_lines.push(Line::from(vec![
                 Span::styled(
-                    format!(" {{{{{}}}}} ", &key[..key.len().min(20)]),
+                    format!(" {{{{{}}}}} ", truncate(key, 20)),
                     Style::default().fg(Color::Rgb(255, 200, 100)),
                 ),
-                Span::styled(format!("= {}", &value[..value.len().min(30)]), style),
+                Span::styled(format!("= {}", truncate(value, 30)), style),
             ]));
         }
 

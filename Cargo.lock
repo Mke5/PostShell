@@ -36,6 +36,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "unicode-width",
  "uuid",
 ]
 
