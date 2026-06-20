@@ -1502,7 +1502,7 @@ fn draw_help_popup(app: &App, frame: &mut Frame, area: Rect) {
 
     let help_para = Paragraph::new(help_text)
         .wrap(Wrap { trim: true })
-        .scroll((app.body_scroll, 0));
+        .scroll((app.help_scroll, 0));
 
     frame.render_widget(help_para, inner);
 }

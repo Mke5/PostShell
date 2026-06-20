@@ -82,7 +82,7 @@ pub struct App {
     pub selected_auth_field: usize,
 
     pub response_scroll: u16,
-    pub body_scroll: u16,
+    pub help_scroll: u16,
 
     pub status_message: Option<(String, Instant)>,
     pub response_receiver: Option<mpsc::Receiver<HttpResult>>,
@@ -112,7 +112,7 @@ impl App {
             selected_env_var: 0,
             selected_header: 0,
             selected_param: 0,
-            body_scroll: 0,
+            help_scroll: 0,
             selected_auth_field: 0,
             response_scroll: 0,
             status_message: None,

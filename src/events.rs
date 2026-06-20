@@ -69,21 +69,21 @@ fn handle_help_keys(app: &mut App, key: KeyEvent) -> Result<()> {
         }
 
         KeyCode::Up => {
-            if app.body_scroll > 0 {
-                app.body_scroll -= 1;
+            if app.help_scroll > 0 {
+                app.help_scroll -= 1;
             }
         }
 
         KeyCode::Down => {
-            app.body_scroll += 1;
+            app.help_scroll += 1;
         }
 
         KeyCode::PageUp => {
-            app.body_scroll = app.body_scroll.saturating_sub(10);
+            app.help_scroll = app.help_scroll.saturating_sub(10);
         }
 
         KeyCode::PageDown => {
-            app.body_scroll += 10;
+            app.help_scroll += 10;
         }
 
         _ => {}
