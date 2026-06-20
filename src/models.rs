@@ -284,3 +284,89 @@ pub struct AppData {
     pub history: Vec<HistoryEntry>,
     pub active_environment_id: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_http_request_defaults() {
+        let req = HttpRequest::new("Test");
+        assert_eq!(req.name, "Test");
+        assert_eq!(req.method, HttpMethod::GET);
+        assert_eq!(req.body_type, BodyType::None);
+        assert_eq!(req.auth.auth_type, AuthType::None);
+        assert!(req.headers.is_empty());
+        assert!(req.params.is_empty());
+        assert!(!req.id.is_empty());
+    }
+
+    #[test]
+    fn test_http_method_roundtrip() {
+        let methods = HttpMethod::get_all();
+        for (i, method) in methods.iter().enumerate() {
+            assert_eq!(method.index(), i);
+            assert!(!method.as_str().is_empty());
+        }
+    }
+
+    #[test]
+    fn test_body_type_default() {
+        assert_eq!(BodyType::default(), BodyType::None);
+    }
+
+    #[test]
+    fn test_auth_type_default() {
+        assert_eq!(AuthType::default(), AuthType::None);
+    }
+
+    #[test]
+    fn test_serialization_roundtrip() {
+        let data = AppData::default();
+        let json = serde_json::to_string(&data).unwrap();
+        let deserialized: AppData = serde_json::from_str(&json).unwrap();
+        assert_eq!(data.environments.len(), deserialized.environments.len());
+    }
+
+    #[test]
+    fn test_environment_new() {
+        let env = Environment::new("Test Env");
+        assert_eq!(env.name, "Test Env");
+        assert!(env.variables.is_empty());
+    }
+
+    #[test]
+    fn test_collection_new() {
+        let col = Collection::new("Test Col");
+        assert_eq!(col.name, "Test Col");
+        assert!(col.requests.is_empty());
+    }
+
+    #[test]
+    fn test_key_value_new() {
+        let kv = KeyValue::new("key", "value");
+        assert_eq!(kv.key, "key");
+        assert_eq!(kv.value, "value");
+        assert!(kv.enabled);
+
+        let empty = KeyValue::empty();
+        assert!(empty.key.is_empty());
+        assert!(empty.value.is_empty());
+        assert!(empty.enabled);
+    }
+
+    #[test]
+    fn test_history_entry_new() {
+        let req = HttpRequest::new("Test");
+        let entry = HistoryEntry::new(req.clone(), None, None);
+        assert_eq!(entry.request.name, "Test");
+        assert!(entry.response.is_none());
+        assert!(entry.error.is_none());
+    }
+
+    #[test]
+    fn test_auth_config_default() {
+        let auth = AuthConfig::default();
+        assert_eq!(auth.auth_type, AuthType::None);
+    }
+}

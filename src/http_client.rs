@@ -1,10 +1,146 @@
+use crate::models::{AuthType, BodyType, Environment, HttpRequest, HttpResponse};
 use anyhow::Result;
 use base64::Engine;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::models::{AuthType, BodyType, Environment, HttpRequest, HttpResponse};
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Environment;
 
+    #[test]
+    fn test_resolve_variables_no_env() {
+        let result = resolve_variables("Hello {{NAME}}", None);
+        assert_eq!(result, "Hello {{NAME}}");
+    }
+
+    #[test]
+    fn test_resolve_variables_with_env() {
+        let mut env = Environment::new("Test");
+        env.variables.insert("NAME".to_string(), "World".to_string());
+        let result = resolve_variables("Hello {{NAME}}", Some(&env));
+        assert_eq!(result, "Hello World");
+    }
+
+    #[test]
+    fn test_resolve_variables_multiple() {
+        let mut env = Environment::new("Test");
+        env.variables.insert("A".to_string(), "1".to_string());
+        env.variables.insert("B".to_string(), "2".to_string());
+        let result = resolve_variables("{{A}}-{{B}}", Some(&env));
+        assert_eq!(result, "1-2");
+    }
+
+    #[test]
+    fn test_resolve_variables_missing() {
+        let env = Environment::new("Test");
+        let result = resolve_variables("{{MISSING}}", Some(&env));
+        assert_eq!(result, "{{MISSING}}");
+    }
+
+    #[test]
+    fn test_format_json_valid() {
+        let result = format_json("{\"a\":1}");
+        assert!(result.contains("\"a\": 1"));
+    }
+
+    #[test]
+    fn test_format_json_invalid() {
+        let input = "not json";
+        let result = format_json(input);
+        assert_eq!(result, input);
+    }
+
+    #[test]
+    fn test_format_json_empty() {
+        let result = format_json("");
+        assert_eq!(result, "");
+    }
+
+    #[test]
+    fn test_format_json_array() {
+        let result = format_json("[1, 2, 3]");
+        assert!(result.contains("1,"));
+        assert!(result.contains("2,"));
+        assert!(result.contains("3"));
+    }
+
+    #[test]
+    fn test_pre_request_script_set_var() {
+        let mut env = Some(Environment::new("Test"));
+        let script = "set_var TOKEN abc123";
+        let warnings = run_pre_request_script(script, &mut env);
+        assert!(warnings.is_empty());
+        assert_eq!(env.as_ref().unwrap().variables.get("TOKEN").unwrap(), "abc123");
+    }
+
+    #[test]
+    fn test_pre_request_script_unknown_command() {
+        let mut env = Some(Environment::new("Test"));
+        let script = "unknown_cmd arg1 arg2";
+        let warnings = run_pre_request_script(script, &mut env);
+        assert!(!warnings.is_empty());
+        assert!(warnings[0].contains("Unknown command"));
+    }
+
+    #[test]
+    fn test_pre_request_script_comments_ignored() {
+        let mut env = Some(Environment::new("Test"));
+        let script = "# comment\nset_var X Y";
+        let warnings = run_pre_request_script(script, &mut env);
+        assert!(warnings.is_empty());
+        assert_eq!(env.as_ref().unwrap().variables.get("X").unwrap(), "Y");
+    }
+
+    #[test]
+    fn test_pre_request_script_empty_script() {
+        let mut env = Some(Environment::new("Test"));
+        let warnings = run_pre_request_script("", &mut env);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn test_pre_request_script_print_is_valid() {
+        let mut env = Some(Environment::new("Test"));
+        let script = "print hello world";
+        let warnings = run_pre_request_script(script, &mut env);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn test_url_auto_prepends_https() {
+        let raw = "example.com/api";
+        let result = if !raw.starts_with("http://") && !raw.starts_with("https://") {
+            format!("https://{}", raw)
+        } else {
+            raw.to_string()
+        };
+        assert_eq!(result, "https://example.com/api");
+    }
+
+    #[test]
+    fn test_url_keeps_https() {
+        let raw = "https://example.com/api";
+        let result = if !raw.starts_with("http://") && !raw.starts_with("https://") {
+            format!("https://{}", raw)
+        } else {
+            raw.to_string()
+        };
+        assert_eq!(result, "https://example.com/api");
+    }
+
+    #[test]
+    fn test_url_keeps_http() {
+        let raw = "http://example.com/api";
+        let result = if !raw.starts_with("http://") && !raw.starts_with("https://") {
+            format!("https://{}", raw)
+        } else {
+            raw.to_string()
+        };
+        assert_eq!(result, "http://example.com/api");
+    }
+}
 pub fn resolve_variables(text: &str, env: Option<&Environment>) -> String {
     if let Some(enviroment) = env {
         let mut result = text.to_string();

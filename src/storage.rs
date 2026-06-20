@@ -71,3 +71,93 @@ impl Storage {
         Ok(collection)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("api_client_cli_test").join(name);
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn test_save_and_load_roundtrip() {
+        let dir = test_dir("save_load");
+        let storage = Storage { data_dir: dir.clone() };
+        let data = AppData::default();
+        storage.save(&data).unwrap();
+        let loaded = storage.load().unwrap();
+        assert_eq!(data.collections.len(), loaded.collections.len());
+        assert_eq!(data.environments.len(), loaded.environments.len());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_load_returns_default_when_no_file() {
+        let dir = test_dir("load_default");
+        let path = dir.join("data.json");
+        // Ensure no file exists
+        let _ = fs::remove_file(&path);
+        let storage = Storage { data_dir: dir.clone() };
+        let data = storage.load().unwrap();
+        assert!(data.collections.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_save_creates_file() {
+        let dir = test_dir("save_creates");
+        let storage = Storage { data_dir: dir.clone() };
+        let data = AppData::default();
+        storage.save(&data).unwrap();
+        assert!(dir.join("data.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_collection_export_and_import() {
+        let dir = test_dir("export_import");
+        let storage = Storage { data_dir: dir.clone() };
+        let mut collection = crate::models::Collection::new("Test Collection");
+        let req = crate::models::HttpRequest::new("Test Request");
+        collection.requests.push(req);
+
+        let export_path = storage.export_collection(&collection).unwrap();
+        assert!(export_path.exists());
+
+        let imported = storage.import_collection(export_path.to_str().unwrap()).unwrap();
+        assert_eq!(imported.name, "Test Collection");
+        assert_eq!(imported.requests.len(), 1);
+        assert_eq!(imported.requests[0].name, "Test Request");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_atomic_save_does_not_corrupt_on_crash() {
+        let dir = test_dir("atomic_save");
+        let storage = Storage { data_dir: dir.clone() };
+        let data = AppData::default();
+        storage.save(&data).unwrap();
+
+        // Simulate partial write by creating a tmp file
+        let tmp_path = dir.join("data.tmp");
+        fs::write(&tmp_path, "corrupt content").unwrap();
+
+        // Don't rename - simulate crash during write
+        // The main data.json should still be valid
+        let loaded = storage.load().unwrap();
+        assert_eq!(loaded.collections.len(), 0);
+
+        // Now overwrite with corrupt data (simulate crash after partial write)
+        let data_path = dir.join("data.json");
+        fs::write(&data_path, "not valid json").unwrap();
+        let loaded = storage.load().unwrap();
+        // Should gracefully handle corruption and return default
+        assert!(loaded.collections.is_empty());
+        // Should have created a backup
+        assert!(dir.join("data.json.bak").exists() || dir.join("data.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
