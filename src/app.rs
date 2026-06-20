@@ -213,14 +213,18 @@ impl App {
                 self.response_scroll = 0;
                 self.active_panel = ActivePanel::Response;
 
-                let _ = self.save();
+                if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
                 self.set_status("Request sent successfully!");
             }
             Err(e) => {
                 let history_entry =
                     HistoryEntry::new(self.current_request.clone(), None, Some(e.clone()));
                 self.data.history.insert(0, history_entry);
-                let _ = self.save();
+                if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
                 self.set_status(&format!("Error: {}", e));
             }
         }
@@ -242,7 +246,9 @@ impl App {
         self.data.collections.push(collection);
         self.selected_collection = self.data.collections.len() - 1;
         self.selected_request = 0;
-        let _ = self.save();
+        if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         self.set_status(&format!("Collection '{}' created!", name));
     }
 
@@ -262,7 +268,9 @@ impl App {
             self.data.collections[idx].requests.push(request);
             self.selected_request = self.data.collections[idx].requests.len() - 1;
             self.load_selected_request();
-            let _ = self.save();
+            if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
             self.set_status(&format!("Request '{}' created!", name));
         }
     }
@@ -290,7 +298,9 @@ impl App {
             && req_idx < self.data.collections[col_idx].requests.len() {
                 self.current_request.updated_at = chrono::Utc::now();
                 self.data.collections[col_idx].requests[req_idx] = self.current_request.clone();
-                let _ = self.save();
+                if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
             }
     }
 
@@ -306,7 +316,9 @@ impl App {
                 if self.selected_request > 0 {
                     self.selected_request -= 1;
                 }
-                let _ = self.save();
+                if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
                 self.set_status(&format!("Deleted '{}'", name));
             }
         }
@@ -321,7 +333,9 @@ impl App {
                 self.selected_collection -= 1;
             }
             self.selected_request = 0;
-            let _ = self.save();
+            if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
             self.set_status(&format!("Deleted collection '{}'", name));
         }
     }
@@ -367,7 +381,9 @@ impl App {
         let env = Environment::new(name);
         self.data.environments.push(env);
         self.selected_env = self.data.environments.len() - 1;
-        let _ = self.save();
+        if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         self.set_status(&format!("Environment '{}' created!", name));
     }
 
@@ -375,7 +391,9 @@ impl App {
         if idx < self.data.environments.len() {
             self.data.active_environment_id = Some(self.data.environments[idx].id.clone());
             let name = self.data.environments[idx].name.clone();
-            let _ = self.save();
+            if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
             self.set_status(&format!("Switched to '{}'", name));
         }
     }
@@ -386,7 +404,9 @@ impl App {
             self.data.environments[idx]
                 .variables
                 .insert(key.to_string(), value.to_string());
-            let _ = self.save();
+            if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         }
     }
 
@@ -394,7 +414,9 @@ impl App {
         let idx = self.selected_env;
         if idx < self.data.environments.len() {
             self.data.environments[idx].variables.remove(key);
-            let _ = self.save();
+            if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         }
     }
 
@@ -413,7 +435,9 @@ impl App {
         let collection = self.storage.import_collection(path)?;
         let name = collection.name.clone();
         self.data.collections.push(collection);
-        let _ = self.save();
+        if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         self.set_status(&format!("Imported '{}'", name));
         Ok(())
     }
@@ -432,7 +456,9 @@ impl App {
     pub fn clear_history(&mut self) {
         self.data.history.clear();
         self.selected_history = 0;
-        let _ = self.save();
+        if let Err(e) = self.save() {
+            self.set_status(&format!("Save failed: {}", e));
+        }
         self.set_status("History cleared");
     }
 
