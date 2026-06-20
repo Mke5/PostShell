@@ -44,6 +44,8 @@ fn run_app() -> anyhow::Result<()> {
             ui::draw(frame, &mut app);
         })?;
 
+        app.check_for_response();
+
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
                 Event::Key(key) => {

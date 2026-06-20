@@ -20,11 +20,12 @@ pub fn resolve_variables(text: &str, env: Option<&Environment>) -> String {
     }
 }
 
-pub fn run_pre_request_script(script: &str, env: &mut Option<Environment>) {
+pub fn run_pre_request_script(script: &str, env: &mut Option<Environment>) -> Vec<String> {
+    let mut warnings = Vec::new();
     if script.trim().is_empty() {
-        return;
+        return warnings;
     }
-    for line in script.lines() {
+    for (line_num, line) in script.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -39,22 +40,29 @@ pub fn run_pre_request_script(script: &str, env: &mut Option<Environment>) {
                         .insert(name.to_string(), value.to_string());
                 }
             }
-            ["print", ..] => {
-                // In a full implementation, we'd log this somewhere
-            }
+            ["print", ..] => {}
             _ => {
-                // Unknown command - ignore it silently
+                warnings.push(format!(
+                    "Script line {}: Unknown command: {}",
+                    line_num + 1,
+                    line
+                ));
             }
         }
     }
+    warnings
 }
 
 pub fn send_request(request: &HttpRequest, env: Option<&Environment>) -> Result<HttpResponse> {
     let start_time = Instant::now();
-    let resolved_url = resolve_variables(&request.url, env);
+    let raw_url = resolve_variables(&request.url, env);
     let resolved_body = resolve_variables(&request.body, env);
 
-    let mut url = resolved_url.clone();
+    let mut url = if !raw_url.starts_with("http://") && !raw_url.starts_with("https://") {
+        format!("https://{}", raw_url)
+    } else {
+        raw_url
+    };
 
     let enabled_params: Vec<(&str, String)> = request
         .params

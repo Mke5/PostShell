@@ -1,3 +1,4 @@
+use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -10,6 +11,8 @@ use crate::{
     },
     storage::Storage,
 };
+
+pub type HttpResult = std::result::Result<HttpResponse, String>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ActivePanel {
@@ -82,6 +85,7 @@ pub struct App {
     pub body_scroll: u16,
 
     pub status_message: Option<(String, Instant)>,
+    pub response_receiver: Option<mpsc::Receiver<HttpResult>>,
     pub should_quit: bool,
 }
 
@@ -112,6 +116,7 @@ impl App {
             selected_auth_field: 0,
             response_scroll: 0,
             status_message: None,
+            response_receiver: None,
             should_quit: false,
         })
     }
@@ -133,6 +138,12 @@ impl App {
     }
 
     pub fn send_current_request(&mut self) {
+        let url = self.current_request.url.trim().to_string();
+        if url.is_empty() {
+            self.set_status("Cannot send: URL is empty");
+            return;
+        }
+
         self.is_loading = true;
         self.current_response = None;
 
@@ -140,16 +151,46 @@ impl App {
 
         if self.current_request.pre_request_script.enabled {
             let script = self.current_request.pre_request_script.script.clone();
-            http_client::run_pre_request_script(&script, &mut env_clone);
+            let warnings = http_client::run_pre_request_script(&script, &mut env_clone);
+            if let Some(warning) = warnings.first() {
+                self.set_status(warning);
+            }
         }
 
         let request_clone = self.current_request.clone();
-        let env_ref = env_clone.as_ref();
+        let (tx, rx) = mpsc::channel();
+        self.response_receiver = Some(rx);
 
-        let result = http_client::send_request(&request_clone, env_ref);
+        std::thread::spawn(move || {
+            let result = http_client::send_request(&request_clone, env_clone.as_ref());
+            let _ = tx.send(result.map_err(|e| e.to_string()));
+        });
+    }
+
+    pub fn check_for_response(&mut self) {
+        let result = if let Some(ref rx) = self.response_receiver {
+            match rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.response_receiver = None;
+                    Some(Err("Request thread terminated unexpectedly".to_string()))
+                }
+            }
+        } else {
+            None
+        };
+
+        let result = match result {
+            Some(r) => r,
+            None => return,
+        };
+
+        self.response_receiver = None;
         self.is_loading = false;
+
         match result {
-            std::result::Result::Ok(response) => {
+            Ok(response) => {
                 let formatted_body = if response.body.trim_start().starts_with('{')
                     || response.body.trim_start().starts_with('[')
                 {
@@ -163,23 +204,33 @@ impl App {
                     ..response.clone()
                 };
 
-                let history_entry = HistoryEntry::new(request_clone, Some(response), None);
+                let history_entry =
+                    HistoryEntry::new(self.current_request.clone(), Some(response), None);
                 self.data.history.insert(0, history_entry);
                 self.data.history.truncate(100);
 
                 self.current_response = Some(formatted_response);
-                self.response_scroll = 0; // Reset scroll to top
+                self.response_scroll = 0;
                 self.active_panel = ActivePanel::Response;
 
                 let _ = self.save();
                 self.set_status("Request sent successfully!");
             }
             Err(e) => {
-                let history_entry = HistoryEntry::new(request_clone, None, Some(e.to_string()));
+                let history_entry =
+                    HistoryEntry::new(self.current_request.clone(), None, Some(e.clone()));
                 self.data.history.insert(0, history_entry);
                 let _ = self.save();
                 self.set_status(&format!("Error: {}", e));
             }
+        }
+    }
+
+    pub fn cancel_request(&mut self) {
+        if self.is_loading {
+            self.is_loading = false;
+            self.response_receiver = None;
+            self.set_status("Request cancelled");
         }
     }
 

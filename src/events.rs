@@ -13,6 +13,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> Result<()> {
         }
     }
 
+    if app.is_loading && key.code == KeyCode::Esc {
+        app.cancel_request();
+        return Ok(());
+    }
+
     match key.code {
         KeyCode::Char('q') | KeyCode::Char('Q') => {
             if key.modifiers.contains(KeyModifiers::CONTROL) || key.code == KeyCode::Char('q') {
