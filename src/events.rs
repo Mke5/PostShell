@@ -116,7 +116,7 @@ fn handle_input_mode(app: &mut App, key: KeyEvent) -> Result<()> {
                     if !input.is_empty() {
                         match app.import_collection(&input) {
                             Ok(_) => {}
-                            Err(e) => println!("Import failed: {}", e),
+                            Err(e) => app.set_status(&format!("Import failed: {}", e)),
                         }
                     }
                 }
@@ -250,8 +250,8 @@ fn handle_collections_keys(app: &mut App, key: KeyEvent) -> Result<()> {
 
         // Export collection
         KeyCode::Char('x') | KeyCode::Char('X') => match app.export_collection() {
-            Ok(path) => println!("Exported to: {}", path),
-            Err(e) => println!("Export failed: {}", e),
+            Ok(path) => app.set_status(&format!("Exported to: {}", path)),
+            Err(e) => app.set_status(&format!("Export failed: {}", e)),
         },
 
         // Switch to request editor
@@ -344,7 +344,7 @@ fn handle_request_editor_keys(app: &mut App, key: KeyEvent) -> Result<()> {
         // Save the current request
         KeyCode::Char('s') | KeyCode::Char('S') => {
             app.save_current_request();
-            println!("Request saved!");
+            app.set_status("Request saved!");
         }
 
         // Tab switches between editor tabs
@@ -566,7 +566,7 @@ fn handle_environments_keys(app: &mut App, key: KeyEvent) -> Result<()> {
         KeyCode::Char('a') | KeyCode::Char('A') => {
             app.input_mode = InputMode::EditingEnvVar;
             app.input_buffer.clear();
-            println!("Enter as: KEY=VALUE");
+            app.set_status("Enter as: KEY=VALUE");
         }
 
         // Delete variable

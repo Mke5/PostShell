@@ -1,4 +1,4 @@
-use std::{collections, io, time::Duration};
+use std::{io, time::Duration};
 
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyModifiers},
@@ -18,10 +18,9 @@ mod ui;
 
 fn main() {
     if let Err(e) = run_app() {
-        eprintln!("RustMan encountered an error: {}", e);
+        eprintln!("ApiClient CLI encountered an error: {}", e);
         std::process::exit(1);
     }
-    println!("Hello, world!");
 }
 
 fn run_app() -> anyhow::Result<()> {

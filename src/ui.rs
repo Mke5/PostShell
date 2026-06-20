@@ -48,6 +48,12 @@ fn status_color(status: u16) -> Color {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
+    if let Some((_, time)) = app.status_message {
+        if time.elapsed() > std::time::Duration::from_secs(3) {
+            app.status_message = None;
+        }
+    }
+
     let size = frame.size();
 
     frame.render_widget(Block::default().style(Style::default().bg(COLOR_BG)), size);
@@ -1216,8 +1222,14 @@ fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
         .map(|e| format!(" 🌍 {} |", e.name))
         .unwrap_or_else(|| " 🌍 No Env |".to_string());
 
+    let msg = match app.status_message {
+        Some(ref msg) => format!(" {} |", msg.0),
+        None => String::new(),
+    };
+
     let status_line = Line::from(vec![
         Span::styled(&env_name, Style::default().fg(Color::Rgb(100, 200, 255))),
+        Span::styled(&msg, Style::default().fg(COLOR_WARNING).add_modifier(Modifier::BOLD)),
         Span::styled(shortcuts, Style::default().fg(COLOR_DIM)),
     ]);
 

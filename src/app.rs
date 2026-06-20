@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use anyhow::{Ok, Result};
 
 use crate::{
@@ -79,9 +81,7 @@ pub struct App {
     pub response_scroll: u16,
     pub body_scroll: u16,
 
-    // pub editing_key: bool,
-    // pub editing_env_key: String,
-    // pub import_path: String,
+    pub status_message: Option<(String, Instant)>,
     pub should_quit: bool,
 }
 
@@ -111,12 +111,17 @@ impl App {
             body_scroll: 0,
             selected_auth_field: 0,
             response_scroll: 0,
+            status_message: None,
             should_quit: false,
         })
     }
 
     pub fn save(&self) -> Result<()> {
         self.storage.save(&self.data)
+    }
+
+    pub fn set_status(&mut self, msg: &str) {
+        self.status_message = Some((msg.to_string(), Instant::now()));
     }
 
     pub fn get_active_enviroments(&self) -> Option<&Environment> {
@@ -175,13 +180,13 @@ impl App {
                 self.active_panel = ActivePanel::Response;
 
                 let _ = self.save();
-                println!("Request sent successfully!");
+                self.set_status("Request sent successfully!");
             }
             Err(e) => {
                 let history_entry = HistoryEntry::new(request_clone, None, Some(e.to_string()));
                 self.data.history.insert(0, history_entry);
                 let _ = self.save();
-                println!("Error: {}", e);
+                self.set_status(&format!("Error: {}", e));
             }
         }
     }
@@ -195,7 +200,7 @@ impl App {
         self.selected_collection = self.data.collections.len() - 1;
         self.selected_request = 0;
         let _ = self.save();
-        println!("Collection '{}' created!", name);
+        self.set_status(&format!("Collection '{}' created!", name));
     }
 
     pub fn create_request(&mut self, name: &str) {
@@ -203,7 +208,7 @@ impl App {
             return;
         }
         if self.data.collections.is_empty() {
-            println!("Create a collection first!");
+            self.set_status("Create a collection first!");
             return;
         }
 
@@ -215,7 +220,7 @@ impl App {
             self.selected_request = self.data.collections[idx].requests.len() - 1;
             self.load_selected_request();
             let _ = self.save();
-            println!("Request '{}' created!", name);
+            self.set_status(&format!("Request '{}' created!", name));
         }
     }
 
@@ -260,7 +265,7 @@ impl App {
                     self.selected_request -= 1;
                 }
                 let _ = self.save();
-                println!("Deleted '{}'", name);
+                self.set_status(&format!("Deleted '{}'", name));
             }
         }
     }
@@ -275,7 +280,7 @@ impl App {
             }
             self.selected_request = 0;
             let _ = self.save();
-            println!("Deleted collection '{}'", name);
+            self.set_status(&format!("Deleted collection '{}'", name));
         }
     }
 
@@ -321,7 +326,7 @@ impl App {
         self.data.environments.push(env);
         self.selected_env = self.data.environments.len() - 1;
         let _ = self.save();
-        println!("Environment '{}' created!", name);
+        self.set_status(&format!("Environment '{}' created!", name));
     }
 
     pub fn set_active_environment(&mut self, idx: usize) {
@@ -329,7 +334,7 @@ impl App {
             self.data.active_environment_id = Some(self.data.environments[idx].id.clone());
             let name = self.data.environments[idx].name.clone();
             let _ = self.save();
-            println!("Switched to '{}'", name);
+            self.set_status(&format!("Switched to '{}'", name));
         }
     }
 
@@ -367,7 +372,7 @@ impl App {
         let name = collection.name.clone();
         self.data.collections.push(collection);
         let _ = self.save();
-        println!("Imported '{}'", name);
+        self.set_status(&format!("Imported '{}'", name));
         Ok(())
     }
 
@@ -378,7 +383,7 @@ impl App {
             self.current_response = self.data.history[idx].response.clone();
             self.active_panel = ActivePanel::RequestEditor;
             self.response_scroll = 0;
-            println!("Loaded from history");
+            self.set_status("Loaded from history");
         }
     }
 
@@ -386,7 +391,7 @@ impl App {
         self.data.history.clear();
         self.selected_history = 0;
         let _ = self.save();
-        println!("History cleared");
+        self.set_status("History cleared");
     }
 
     pub fn collection_next(&mut self) {
