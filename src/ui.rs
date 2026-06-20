@@ -1214,7 +1214,7 @@ fn draw_environments_panel(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     let shortcuts = match app.active_panel {
         ActivePanel::Collections => {
-            " [↑↓] Navigate  [Enter] Open  [c] New Collection  [r] New Request  [Del] Delete  [i] Import  [x] Export  [Tab] Switch Panel  [q] Quit"
+            " [↑↓] Navigate  [Enter] Open  [c] New Collection  [r] New Request  [y] Duplicate  [Del] Delete  [i] Import  [x] Export  [Tab] Switch Panel  [q] Quit"
         }
         ActivePanel::RequestEditor => {
             " [Enter] Send  [u] Edit URL  [m] Cycle Method  [Tab] Next Tab  [F5] Send  [s] Save  [Esc] Back  [q] Quit"

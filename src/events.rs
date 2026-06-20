@@ -253,6 +253,11 @@ fn handle_collections_keys(app: &mut App, key: KeyEvent) -> Result<()> {
             app.input_buffer.clear();
         }
 
+        // Duplicate request
+        KeyCode::Char('y') | KeyCode::Char('Y') => {
+            app.duplicate_request();
+        }
+
         // Export collection
         KeyCode::Char('x') | KeyCode::Char('X') => match app.export_collection() {
             Ok(path) => app.set_status(&format!("Exported to: {}", path)),

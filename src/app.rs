@@ -275,6 +275,23 @@ impl App {
         }
     }
 
+    pub fn duplicate_request(&mut self) {
+        let col_idx = self.selected_collection;
+        let req_idx = self.selected_request;
+        if col_idx < self.data.collections.len()
+            && req_idx < self.data.collections[col_idx].requests.len()
+        {
+            let mut dup = self.data.collections[col_idx].requests[req_idx].clone();
+            dup.name = format!("{} (copy)", dup.name);
+            self.data.collections[col_idx].requests.insert(req_idx + 1, dup);
+            self.selected_request = req_idx + 1;
+            if let Err(e) = self.save() {
+                self.set_status(&format!("Save failed: {}", e));
+            }
+            self.set_status("Request duplicated!");
+        }
+    }
+
     pub fn load_selected_request(&mut self) {
         let col_idx = self.selected_collection; // collection index
         let req_idx = self.selected_request; // request index
